@@ -48,10 +48,11 @@
     </div>
 
     <div class="field">
-      <label>מיקום *</label>
-      <input name="location" required value="{{ place.location or '' }}"
+      <label>מיקום</label>
+      <input name="location" value="{{ place.location or '' }}"
              placeholder="32.123, 35.456 או קישור מגוגל מפות">
-      <div class="hint">בגוגל מפות: קליק ימני על המקום ולחיצה על המספרים שמופיעים</div>
+      <div class="hint">בגוגל מפות: קליק ימני על המקום ולחיצה על המספרים שמופיעים.
+        אין לך מיקום? אפשר להשאיר ריק. המקום יחכה ברשימה "מחכים למיקום".</div>
     </div>
 
     <div class="field">
@@ -80,7 +81,7 @@
         <div class="hint">לחיצה על ✕ מסמנת קובץ למחיקה. הוא יימחק כשתשמרי.</div>
       {% endif %}
       <input name="media_place" type="file" accept="image/*,video/*" multiple>
-      <div class="hint">אפשר לבחור כמה תמונות וסרטונים ביחד. התמונה הראשונה ("ראשית") מופיעה בסיכה במפה.</div>
+      <div class="hint">אפשר לבחור כמה תמונות וסרטונים ביחד. התמונה הראשונה ("ראשית") מופיעה בסיכה במפה. עד 15MB לתמונה ו-30MB לסרטון.</div>
     </div>
 
     <div class="field">
@@ -143,7 +144,7 @@
           <div class="hint">לחיצה על ✕ מסמנת קובץ למחיקה. הוא יימחק כשתשמרי.</div>
         {% endif %}
         <input name="media_directions" type="file" accept="image/*,video/*" multiple>
-        <div class="hint">אפשר לבחור כמה קבצים ביחד (תמונות וסרטונים)</div>
+        <div class="hint">אפשר לבחור כמה קבצים ביחד. עד 15MB לתמונה ו-30MB לסרטון.</div>
       </div>
     </div>
 

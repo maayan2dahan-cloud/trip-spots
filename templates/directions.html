@@ -64,13 +64,15 @@
         {% endif %}
 
         {% if not place.directions and not media %}
-          <p class="dir-empty">עוד אין הוראות הגעה למקום הזה. אפשר להוסיף אותן בעריכה.</p>
+          <p class="dir-empty">עוד אין הוראות הגעה למקום הזה.</p>
         {% endif %}
 
         <div class="dir-actions">
-          <a class="dark" href="https://waze.com/ul?ll={{ place.lat }},{{ place.lng }}&navigate=yes" target="_blank">ניווט ב-Waze</a>
-          <a href="https://www.google.com/maps/dir/?api=1&destination={{ place.lat }},{{ place.lng }}" target="_blank">Google Maps</a>
-          <a class="plain" href="/edit/{{ place.id }}">עריכה</a>
+          {% if place.lat is not none %}
+            <a class="dark" href="https://waze.com/ul?ll={{ place.lat }},{{ place.lng }}&navigate=yes" target="_blank">ניווט ב-Waze</a>
+            <a href="https://www.google.com/maps/dir/?api=1&destination={{ place.lat }},{{ place.lng }}" target="_blank">Google Maps</a>
+          {% endif %}
+          {% if user %}<a class="plain" href="/edit/{{ place.id }}">עריכה</a>{% endif %}
         </div>
       </div>
     </div>
