@@ -155,3 +155,8 @@ def test_deleting_place_deletes_its_files(admin, db_path):
     admin.post(f"/delete/{place_id}")
     assert not os.path.exists(os.path.join(app_module.UPLOAD_FOLDER, filename))
     assert query(db_path, "SELECT COUNT(*) FROM media")[0][0] == 0
+
+
+def test_parse_location_at_link():
+    link = "https://www.google.com/maps/@32.9012,35.6543,15z"
+    assert app_module.parse_location(link) == (32.9012, 35.6543)
