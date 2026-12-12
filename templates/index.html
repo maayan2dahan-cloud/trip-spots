@@ -12,7 +12,8 @@
   <header class="topbar">
     <nav class="top-right">
       <a class="top-link on map-link" href="/">מפה</a>
-      <button class="top-link" id="area-btn">מה יש באזור</button>
+      <button class="top-link" id="area-btn"><span class="long">מה יש באזור</span><span class="short">באזור</span></button>
+      <button class="top-link" id="trip-btn"><span class="long">הטיול שלי</span><span class="short">טיול</span><span class="badge" id="trip-count" hidden></span></button>
     </nav>
     <a class="logo" href="/">MAAYAN'S MAP<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 29C10.5 21.5 15.5 13.5 25.5 4.5"/><path d="M10.4 21.2Q8.3 17.0 3.6 17.2Q5.7 21.4 10.4 21.2Z"/><path d="M10.4 21.2Q12.9 24.2 16.6 23.2Q14.1 20.2 10.4 21.2Z"/><path d="M14.8 14.6Q13.5 9.8 8.6 9.0Q9.9 13.8 14.8 14.6Z"/><path d="M14.8 14.6Q17.5 17.9 21.6 16.8Q18.9 13.5 14.8 14.6Z"/><path d="M20.2 8.6Q20.3 4.4 16.6 2.6Q16.5 6.8 20.2 8.6Z"/><path d="M20.2 8.6Q23.1 11.8 27.2 10.6Q24.3 7.4 20.2 8.6Z"/><path d="M24.4 5.6Q27.6 5.1 28.6 2.0Q25.4 2.5 24.4 5.6Z"/></svg></a>
     <nav class="top-left">
@@ -59,6 +60,23 @@
         <span class="sugg-status" id="sugg-status"></span>
       </div>
       <ul class="area-list sugg-list" id="sugg-list"></ul>
+    </div>
+  </div>
+
+  <!-- חלון "הטיול שלי": מקומות שבחרתי לטיול, לפי הסדר -->
+  <div class="area-panel" id="trip-panel" hidden>
+    <div class="area-head">
+      <strong>הטיול שלי</strong>
+      <button class="icon-btn" id="trip-close">✕</button>
+    </div>
+    <div class="area-hint" id="trip-hint"></div>
+    <div class="area-scroll">
+      <ol class="trip-list" id="trip-list"></ol>
+    </div>
+    <div class="trip-actions" id="trip-actions">
+      <button class="sugg-btn" id="trip-order">סידור אוטומטי</button>
+      <a class="trip-go" id="trip-gmaps" target="_blank">פתיחה ב-Google Maps</a>
+      <button class="icon-btn trip-clear" id="trip-clear">ניקוי</button>
     </div>
   </div>
 
@@ -227,6 +245,7 @@
             ${p.instagram ? `<a href="${p.instagram}" target="_blank">Instagram</a>` : ""}
             ${CAN_EDIT ? `<a class="plain" href="/edit/${p.id}">עריכה</a>` : ""}
           </div>
+          ${tripButtonHtml(p.id)}
         </div>`;
     }
 
@@ -356,6 +375,7 @@
 
     function openArea() {
       closePending();
+      closeTrip();
       areaOpen = true;
       document.getElementById("area-panel").hidden = false;
       document.getElementById("area-hint").textContent = "לחצי על המפה בנקודה שמעניינת אותך";
@@ -388,6 +408,7 @@
       document.getElementById("pending-btn").addEventListener("click", () => {
         if (!pendingPanel.hidden) return closePending();
         if (areaOpen) closeArea();
+        closeTrip();
         pendingPanel.hidden = false;
         document.getElementById("pending-btn").classList.add("on");
       });
@@ -531,6 +552,165 @@
         container.appendChild(btn);
       });
     }
+
+    // ---------- הטיול שלי ----------
+    // הטיול הוא רשימה של מספרי מקומות (id) לפי הסדר.
+    // הוא נשמר בדפדפן (localStorage), כך שהוא מחכה גם אחרי שסוגרים את האתר
+    const TRIP_KEY = "maayans-map-trip";
+    const MAX_GMAPS_STOPS = 10;     // Google Maps מקבל עד 10 עצירות במסלול אחד
+    const tripLayer = L.layerGroup().addTo(map);   // מספרים וקו על המפה, רק כשהחלון פתוח
+    let trip = loadTrip();
+
+    function loadTrip() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(TRIP_KEY)) || [];
+        return saved.filter(id => places.some(p => p.id === id));   // מקום שנמחק - יוצא מהטיול
+      } catch (err) {
+        return [];
+      }
+    }
+
+    function saveTrip() {
+      try { localStorage.setItem(TRIP_KEY, JSON.stringify(trip)); } catch (err) { /* דפדפן שלא מאפשר לשמור */ }
+    }
+
+    const placeById = id => places.find(p => p.id === id);
+    const tripPlaces = () => trip.map(placeById);
+
+    function tripButtonHtml(id) {
+      const inTrip = trip.includes(id);
+      return `<button class="trip-toggle ${inTrip ? "on" : ""}" data-id="${id}">${inTrip ? "✓ בטיול" : "+ לטיול"}</button>`;
+    }
+
+    // לחיצה על "+ לטיול" בחלון של מקום
+    document.addEventListener("click", e => {
+      const button = e.target.closest(".trip-toggle");
+      if (!button) return;
+      const id = Number(button.dataset.id);
+      trip = trip.includes(id) ? trip.filter(x => x !== id) : [...trip, id];
+      button.outerHTML = tripButtonHtml(id);
+      tripChanged();
+    });
+
+    // סידור אוטומטי: מתחילים מהעצירה הראשונה, ובכל פעם הולכים למקום הכי קרוב שעוד לא היינו בו
+    function orderTrip(stops) {
+      if (stops.length < 3) return stops;
+      const ordered = [stops[0]];
+      const left = stops.slice(1);
+      while (left.length) {
+        const last = ordered[ordered.length - 1];
+        let nearest = 0;
+        left.forEach((p, i) => {
+          if (distanceKm(last.lat, last.lng, p.lat, p.lng) < distanceKm(last.lat, last.lng, left[nearest].lat, left[nearest].lng)) nearest = i;
+        });
+        ordered.push(left.splice(nearest, 1)[0]);
+      }
+      return ordered;
+    }
+
+    function tripDistanceKm(stops) {
+      let total = 0;
+      for (let i = 1; i < stops.length; i++) total += distanceKm(stops[i - 1].lat, stops[i - 1].lng, stops[i].lat, stops[i].lng);
+      return total;
+    }
+
+    // מסלול אחד ב-Google Maps: היעד = העצירה האחרונה, וכל השאר עצירות בדרך. נקודת ההתחלה = איפה שאני
+    function gmapsTripUrl(stops) {
+      const point = p => `${p.lat},${p.lng}`;
+      const last = stops[stops.length - 1];
+      const middle = stops.slice(0, -1).map(point).join("|");
+      return `https://www.google.com/maps/dir/?api=1&destination=${point(last)}` +
+             (middle ? `&waypoints=${encodeURIComponent(middle)}` : "") + "&travelmode=driving";
+    }
+
+    function tripChanged() {
+      saveTrip();
+      const count = document.getElementById("trip-count");
+      count.hidden = trip.length === 0;
+      count.textContent = trip.length;
+      if (!document.getElementById("trip-panel").hidden) renderTrip();
+    }
+
+    function renderTrip() {
+      const stops = tripPlaces();
+      const list = document.getElementById("trip-list");
+      const hint = document.getElementById("trip-hint");
+      list.innerHTML = "";
+      tripLayer.clearLayers();
+      document.getElementById("trip-actions").hidden = stops.length === 0;
+
+      if (!stops.length) {
+        hint.textContent = 'עוד אין מקומות בטיול. פתחי מקום במפה ולחצי "+ לטיול".';
+        return;
+      }
+      hint.textContent = `${stops.length} עצירות · בערך ${tripDistanceKm(stops).toFixed(0)} ק"מ בקו אווירי`;
+      if (stops.length > MAX_GMAPS_STOPS) hint.textContent += ` · ב-Google Maps ייפתחו רק ${MAX_GMAPS_STOPS} הראשונות`;
+      document.getElementById("trip-gmaps").href = gmapsTripUrl(stops.slice(0, MAX_GMAPS_STOPS));
+
+      stops.forEach((p, i) => {
+        const li = document.createElement("li");
+        li.innerHTML = `
+          <span class="trip-num">${i + 1}</span>
+          <span class="name ${classOf(p)}">${iconOf(p)} ${p.name}</span>
+          <span class="trip-tools">
+            <button title="למעלה" data-move="-1">↑</button>
+            <button title="למטה" data-move="1">↓</button>
+            <a title="ניווט ב-Waze" href="https://waze.com/ul?ll=${p.lat},${p.lng}&navigate=yes" target="_blank">Waze</a>
+            <button title="הסרה" data-remove>✕</button>
+          </span>`;
+        li.querySelector(".name").addEventListener("click", () => map.setView([p.lat, p.lng], 13));
+        li.querySelectorAll("[data-move]").forEach(b => b.addEventListener("click", () => {
+          const j = i + Number(b.dataset.move);
+          if (j < 0 || j >= trip.length) return;
+          [trip[i], trip[j]] = [trip[j], trip[i]];      // מחליפים בין שני מקומות ברשימה
+          tripChanged();
+        }));
+        li.querySelector("[data-remove]").addEventListener("click", () => {
+          trip.splice(i, 1);
+          tripChanged();
+          render();                                      // כדי שהכפתור בחלון של המקום יתעדכן
+        });
+        list.appendChild(li);
+
+        // מספר קטן ליד הסיכה של המקום
+        L.marker([p.lat, p.lng], {
+          icon: L.divIcon({ className: "", html: `<span class="trip-pin-num">${i + 1}</span>`, iconSize: [20, 20], iconAnchor: [-14, 30] }),
+          interactive: false, zIndexOffset: 1000
+        }).addTo(tripLayer);
+      });
+      // קו מקווקו שמחבר את העצירות לפי הסדר
+      L.polyline(stops.map(p => [p.lat, p.lng]), { color: "#111", weight: 1.5, dashArray: "4 6", opacity: 0.6 }).addTo(tripLayer);
+    }
+
+    function openTrip() {
+      if (areaOpen) closeArea();
+      closePending();
+      document.getElementById("trip-panel").hidden = false;
+      document.getElementById("trip-btn").classList.add("on");
+      renderTrip();
+      if (trip.length) map.fitBounds(L.latLngBounds(tripPlaces().map(p => [p.lat, p.lng])), { padding: [80, 80], maxZoom: 12 });
+    }
+
+    function closeTrip() {
+      document.getElementById("trip-panel").hidden = true;
+      document.getElementById("trip-btn").classList.remove("on");
+      tripLayer.clearLayers();
+    }
+
+    document.getElementById("trip-btn").addEventListener("click", () =>
+      document.getElementById("trip-panel").hidden ? openTrip() : closeTrip());
+    document.getElementById("trip-close").addEventListener("click", closeTrip);
+    document.getElementById("trip-order").addEventListener("click", () => {
+      trip = orderTrip(tripPlaces()).map(p => p.id);
+      tripChanged();
+    });
+    document.getElementById("trip-clear").addEventListener("click", () => {
+      if (!confirm("לנקות את כל הטיול?")) return;
+      trip = [];
+      tripChanged();
+      render();
+    });
+    tripChanged();
 
     makeFilters("type-filters", TYPE_OPTIONS, value => typeFilter = value);
     makeFilters("visited-filters", VISITED_OPTIONS, value => visitedFilter = value);

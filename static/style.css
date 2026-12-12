@@ -283,6 +283,43 @@ button { font-family: inherit; }
 .far .sugg-pin { transform: scale(.7); }
 .p-type.sugg { background: white; border: 1px dashed var(--c); }
 
+/* ---------- הטיול שלי ---------- */
+.top-right .short { display: none; }
+.trip-toggle {
+  display: block; width: 100%; margin-top: 12px; padding: 7px; font-family: inherit; font-size: 13px;
+  background: white; color: var(--ink); border: 1px dashed var(--ink); cursor: pointer;
+}
+.trip-toggle.on { background: var(--lilac); border-style: solid; border-color: var(--lilac-line); }
+.trip-list { list-style: none; margin: 0; padding: 0 10px 6px; }
+.trip-list li {
+  display: flex; align-items: center; gap: 8px; padding: 8px; font-size: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.trip-list .name { flex: 1; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.trip-list .name svg { width: 13px; height: 13px; color: var(--c); }
+.trip-num, .trip-pin-num {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: white;
+  font-size: 11px; font-family: "Assistant", Arial, sans-serif;
+}
+.trip-pin-num { box-shadow: 0 0 0 2px white; }
+.trip-tools { display: flex; gap: 2px; align-items: center; }
+.trip-tools button, .trip-tools a {
+  border: none; background: none; cursor: pointer; color: var(--muted); font-size: 12.5px;
+  padding: 2px 5px; text-decoration: none; font-family: inherit;
+}
+.trip-tools button:hover, .trip-tools a:hover { color: var(--ink); }
+.trip-actions { display: flex; align-items: center; gap: 8px; padding: 10px 18px 14px; border-top: 1px solid var(--line); white-space: nowrap; }
+.trip-actions .sugg-btn { padding: 6px 10px; }
+.trip-actions[hidden] { display: none; }
+.trip-go {
+  font-size: 13px; padding: 6px 10px; background: var(--ink); color: white; text-decoration: none;
+  border: 1px solid var(--ink);
+}
+#trip-btn { display: inline-flex; align-items: center; white-space: nowrap; }
+.top-link .badge[hidden] { display: none; }
+.trip-clear { margin-right: auto; font-size: 13px; }
+
 /* ---------- כניסה ועורכים ---------- */
 .inline-form { display: inline; margin: 0; }
 .top-link.muted { color: var(--muted); }
@@ -317,6 +354,10 @@ button { font-family: inherit; }
   .top-right .map-link { display: none; }
   .top-link { font-size: 13px; }
   .top-left .long { display: none; }
+  .top-right .long { display: none; }
+  .top-right .short { display: inline; }
+  .top-right { gap: 14px; }
+  .top-right .top-link { white-space: nowrap; }
   .top-left { gap: 12px; align-items: center; }
   .top-link .pin-ico { display: inline; }
   #pending-btn { display: inline-flex; align-items: center; white-space: nowrap; }
