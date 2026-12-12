@@ -7,6 +7,7 @@ from datetime import timedelta
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, abort
 from werkzeug.security import generate_password_hash, check_password_hash
+from PIL import Image, ImageOps
 
 # כל הנתיבים יחסית לתיקייה של app.py - כך זה עובד גם בשרת באינטרנט
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -172,9 +173,36 @@ def file_size_mb(file):
     file.stream.seek(0)                # חוזרים להתחלה כדי שאפשר יהיה לשמור אותו
     return size / (1024 * 1024)
 
+# תמונות נשמרות מכווצות: הצד הארוך עד 1600 פיקסלים, JPEG באיכות 82.
+# במסך אין הבדל נראה, והקובץ קטן בערך פי 10 - חשוב כי בשרת יש רק 512MB
+MAX_IMAGE_SIDE = 1600
+JPEG_QUALITY = 82
+
+def compress_image(file, path):
+    """מכווצת תמונה ושומרת אותה כ-JPEG בנתיב שקיבלה"""
+    image = Image.open(file.stream)
+    image = ImageOps.exif_transpose(image)          # מסובבת לפי איך שהטלפון צילם
+    if image.mode in ("RGBA", "LA", "P"):            # שקיפות - מניחים על רקע לבן
+        image = image.convert("RGBA")
+        background = Image.new("RGB", image.size, "white")
+        background.paste(image, mask=image.split()[-1])
+        image = background
+    else:
+        image = image.convert("RGB")
+    image.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))  # מקטינה, ושומרת על היחס בין הצלעות
+    image.save(path, "JPEG", quality=JPEG_QUALITY, optimize=True)
+
 def save_upload(file):
-    """שומרת קובץ שהועלה בשם אקראי ומחזירה את השם החדש"""
+    """שומרת קובץ שהועלה בשם אקראי ומחזירה את השם החדש.
+    תמונות (חוץ מ-GIF, שיכול לזוז) מכווצות. סרטונים נשמרים כמו שהם"""
     ext = os.path.splitext(file.filename)[1].lower()
+    if file_kind(file.filename) == "image" and ext != ".gif":
+        name = uuid.uuid4().hex + ".jpg"
+        try:
+            compress_image(file, os.path.join(UPLOAD_FOLDER, name))
+            return name
+        except Exception:
+            file.stream.seek(0)                      # לא הצלחנו לכווץ - שומרים את המקור
     name = uuid.uuid4().hex + ext
     file.save(os.path.join(UPLOAD_FOLDER, name))
     return name
