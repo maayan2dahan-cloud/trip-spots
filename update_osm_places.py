@@ -8,6 +8,7 @@
 """
 import json
 import os
+import time
 import urllib.parse
 import urllib.request
 
@@ -27,10 +28,13 @@ QUERIES = {
 
 # כמה שרתים של אותו מאגר. אם אחד עמוס או מסרב - עוברים לבא
 SERVERS = [
-    "https://overpass.kumi.systems/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter",
     "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 ]
+ROUNDS = 3            # כמה סבבים לנסות את כל השרתים
+WAIT_SECONDS = 20     # כמה לחכות בין סבב לסבב
 
 # השרתים מסרבים לבקשות שלא אומרות מי שולח אותן (שגיאה 406), אז מציגים את עצמנו
 HEADERS = {"User-Agent": "MaayansMap/1.0 (personal trip map; https://maayan.pythonanywhere.com)"}
@@ -48,23 +52,54 @@ def osm_type(tags):
     return "אחר"
 
 
-def download():
-    query = "[out:json][timeout:180];(" + "".join(
-        f'{f}["name"]({BBOX});' for f in QUERIES.values()) + ");out center tags;"
+def ask(server, query):
+    """שולחת שאילתה לשרת אחד ומחזירה את המקומות. אם התשובה לא תקינה - זורקת שגיאה עם ההסבר"""
     body = urllib.parse.urlencode({"data": query}).encode()
-    for server in SERVERS:
-        print(f"מנסה את {server} ...")
-        try:
-            request = urllib.request.Request(server, data=body, headers=HEADERS)
-            with urllib.request.urlopen(request, timeout=200) as response:
-                return json.load(response)["elements"]
-        except Exception as err:
-            print(f"   לא הצליח: {err}")
-    raise SystemExit("אף שרת לא ענה. נסי שוב בעוד כמה דקות.")
+    request = urllib.request.Request(server, data=body, headers=HEADERS)
+    with urllib.request.urlopen(request, timeout=120) as response:
+        text = response.read().decode("utf-8", errors="replace")
+    try:
+        return json.loads(text)["elements"]
+    except ValueError:
+        # השרת החזיר משהו שהוא לא JSON (בדרך כלל דף שגיאה) - מראים את ההתחלה שלו
+        raise RuntimeError("תשובה לא תקינה: " + " ".join(text.split())[:150])
+
+
+def download_type(type_name, osm_filter):
+    """מורידה סוג אחד (למשל כל המעיינות). שאילתה קטנה לכל סוג = פחות עומס על השרת"""
+    query = f'[out:json][timeout:90];{osm_filter}["name"]({BBOX});out center tags;'
+    for round_number in range(1, ROUNDS + 1):
+        for server in SERVERS:
+            try:
+                elements = ask(server, query)
+                print(f"   {type_name}: {len(elements)} ✓  ({server.split('/')[2]})")
+                return elements
+            except Exception as err:
+                print(f"   {type_name}: {server.split('/')[2]} לא הצליח - {err}")
+        if round_number < ROUNDS:
+            print(f"   מחכה {WAIT_SECONDS} שניות ומנסה שוב...")
+            time.sleep(WAIT_SECONDS)
+    return None
+
+
+def download():
+    elements, failed = [], []
+    for type_name, osm_filter in QUERIES.items():
+        print(f"מוריד {type_name}...")
+        result = download_type(type_name, osm_filter)
+        if result is None:
+            failed.append(type_name)
+        else:
+            elements += result
+    if failed and not elements:
+        raise SystemExit("אף שרת לא ענה. נסי שוב בעוד כמה דקות.")
+    if failed:
+        print(f"⚠ לא הצלחתי להוריד: {', '.join(failed)}. אפשר להריץ שוב אחר כך.")
+    return elements, failed
 
 
 def main():
-    elements = download()
+    elements, failed = download()
     places = []
     for el in elements:
         tags = el.get("tags", {})
@@ -73,6 +108,11 @@ def main():
         lng = el.get("lon") or el.get("center", {}).get("lon")
         if name and lat and lng:
             places.append([name, osm_type(tags), round(lat, 5), round(lng, 5)])
+
+    # סוג שלא הצליח לרדת הפעם - שומרים את מה שכבר היה לו בקובץ הקודם
+    if failed and os.path.exists(OUTPUT):
+        with open(OUTPUT, encoding="utf-8") as f:
+            places += [p for p in json.load(f)["places"] if p[1] in failed]
 
     with open(OUTPUT, "w", encoding="utf-8") as f:
         json.dump({"source": "© OpenStreetMap contributors (ODbL)", "places": places},
