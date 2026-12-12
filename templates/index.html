@@ -50,7 +50,16 @@
       <button class="top-link" id="my-location">המיקום שלי</button>
     </div>
     <div class="area-hint" id="area-hint">לחצי על המפה בנקודה שמעניינת אותך</div>
-    <ul class="area-list" id="area-list"></ul>
+    <div class="area-scroll">
+      <ul class="area-list" id="area-list"></ul>
+
+      <!-- הצעות למקומות חדשים מ-OpenStreetMap -->
+      <div class="sugg-bar" id="sugg-bar" hidden>
+        <button class="sugg-btn" id="sugg-btn">הצעות חדשות באזור</button>
+        <span class="sugg-status" id="sugg-status"></span>
+      </div>
+      <ul class="area-list sugg-list" id="sugg-list"></ul>
+    </div>
   </div>
 
   <!-- חלון "מחכים למיקום": מקומות ששמרתי בלי מיקום -->
@@ -170,6 +179,15 @@
     }).addTo(map);
 
     const markersLayer = L.layerGroup().addTo(map);
+    const suggLayer = L.layerGroup().addTo(map);   // סיכות ההצעות, בשכבה נפרדת
+
+    // טקסט שמגיע מבחוץ (שמות מ-OpenStreetMap) לא נכנס לדף כמו שהוא,
+    // כדי שאף אחד לא יוכל להכניס קוד לאתר דרך שם של מקום
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
+    }
 
     // ---------- חישוב מרחק בין שתי נקודות (נוסחת Haversine) ----------
     function distanceKm(lat1, lng1, lat2, lng2) {
@@ -331,6 +349,8 @@
         color: "#111", weight: 1, fillColor: "#b9a6d9", fillOpacity: 0.08
       }).addTo(map);
       map.fitBounds(areaCircle.getBounds());
+      clearSuggestions();
+      document.getElementById("sugg-bar").hidden = false;
       render();
     }
 
@@ -350,6 +370,8 @@
       document.getElementById("area-panel").hidden = true;
       document.getElementById("area-btn").classList.remove("on");
       map.getContainer().classList.remove("picking");
+      clearSuggestions();
+      document.getElementById("sugg-bar").hidden = true;
       render();
     }
 
@@ -393,6 +415,122 @@
         ()  => hint.textContent = "לא הצלחתי לקבל מיקום. אפשר ללחוץ על המפה במקום."
       );
     });
+
+    // ---------- הצעות חדשות באזור (OpenStreetMap) ----------
+    // שואלים את המאגר הפתוח OpenStreetMap, דרך שירות Overpass, אילו מקומות יש ברדיוס.
+    // כל סוג אצלנו = תגית מסוימת במאגר
+    const OSM_QUERIES = [
+      { type: "מעיין",  filter: 'node["natural"="spring"]' },
+      { type: "תצפית",  filter: 'node["tourism"="viewpoint"]' },
+      { type: "חוף ים", filter: 'nwr["natural"="beach"]' },
+      { type: "נחל",    filter: 'node["waterway"="waterfall"]' },
+    ];
+    const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+    const MAX_SUGGESTIONS = 20;
+    const SAME_PLACE_KM = 0.3;   // הצעה קרובה מזה למקום שכבר במפה = אותו מקום
+
+    function clearSuggestions() {
+      suggLayer.clearLayers();
+      document.getElementById("sugg-list").innerHTML = "";
+      document.getElementById("sugg-status").textContent = "";
+      document.getElementById("sugg-btn").disabled = false;
+    }
+
+    // איזה סוג זה אצלנו, לפי התגיות של OpenStreetMap
+    function osmType(tags) {
+      if (tags.natural === "spring") return "מעיין";
+      if (tags.tourism === "viewpoint") return "תצפית";
+      if (tags.natural === "beach") return "חוף ים";
+      if (tags.waterway === "waterfall") return "נחל";
+      return "אחר";
+    }
+
+    async function findSuggestions() {
+      const [lat, lng] = areaCenter;
+      const radius = areaRadius * 1000;
+      const status = document.getElementById("sugg-status");
+      const button = document.getElementById("sugg-btn");
+      clearSuggestions();
+      button.disabled = true;
+      status.textContent = "מחפשת...";
+
+      // שאילתה אחת לכל הסוגים: רק מקומות עם שם, ברדיוס שנבחר
+      const query = `[out:json][timeout:25];(` +
+        OSM_QUERIES.map(q => `${q.filter}["name"](around:${radius},${lat},${lng});`).join("") +
+        `);out center 200;`;
+
+      let elements;
+      try {
+        const response = await fetch(OVERPASS_URL, { method: "POST", body: "data=" + encodeURIComponent(query) });
+        if (!response.ok) throw new Error(response.status);
+        elements = (await response.json()).elements;
+      } catch (err) {
+        status.textContent = "לא הצלחתי להתחבר למאגר. נסי שוב בעוד רגע.";
+        button.disabled = false;
+        return;
+      }
+
+      const seenNames = new Set();
+      const suggestions = elements
+        .map(el => ({
+          name: el.tags["name:he"] || el.tags.name,
+          type: osmType(el.tags),
+          lat: el.lat ?? el.center?.lat,        // חוף הוא שטח, אז לוקחים את המרכז שלו
+          lng: el.lon ?? el.center?.lon,
+        }))
+        .filter(s => s.lat !== undefined && s.name)
+        // לא להציע מקום שכבר נמצא אצלי במפה
+        .filter(s => !places.some(p => distanceKm(p.lat, p.lng, s.lat, s.lng) < SAME_PLACE_KM))
+        // לא להציע את אותו שם פעמיים
+        .filter(s => !seenNames.has(s.name) && seenNames.add(s.name))
+        .map(s => ({ ...s, dist: distanceKm(lat, lng, s.lat, s.lng) }))
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, MAX_SUGGESTIONS);
+
+      button.disabled = false;
+      status.textContent = suggestions.length
+        ? `${suggestions.length} הצעות`
+        : "לא נמצאו מקומות חדשים ברדיוס הזה";
+      showSuggestions(suggestions);
+    }
+
+    function suggestionPopup(s) {
+      const name = escapeHtml(s.name);
+      const gmaps = `https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}`;
+      const addUrl = "/add?" + new URLSearchParams({ name: s.name, type: s.type, location: `${s.lat}, ${s.lng}` });
+      return `
+        <div class="p-body">
+          <span class="p-type sugg ${TYPE_CLASS[s.type]}">${ICON[s.type]}הצעה · ${s.type}</span>
+          <h3>${name}</h3>
+          <div class="p-meta">${s.dist.toFixed(1)} ק"מ מהנקודה שבחרת · מתוך OpenStreetMap</div>
+          <div class="p-actions">
+            ${CAN_EDIT ? `<a class="dark" href="${addUrl}">+ הוספה למפה שלי</a>` : ""}
+            <a href="${gmaps}" target="_blank">Google Maps</a>
+          </div>
+        </div>`;
+    }
+
+    function showSuggestions(suggestions) {
+      const list = document.getElementById("sugg-list");
+      suggestions.forEach(s => {
+        const marker = L.marker([s.lat, s.lng], {
+          icon: L.divIcon({
+            className: "",
+            html: `<div class="sugg-pin ${TYPE_CLASS[s.type]}">${ICON[s.type]}</div>`,
+            iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -16]
+          })
+        }).bindPopup(suggestionPopup(s), { minWidth: 260, maxWidth: 260, autoPanPaddingTopLeft: [20, 140] })
+          .addTo(suggLayer);
+
+        const li = document.createElement("li");
+        li.innerHTML = `<span class="name ${TYPE_CLASS[s.type]}">${ICON[s.type]} ${escapeHtml(s.name)}</span>
+                        <span class="dist">${s.dist.toFixed(1)} ק"מ</span>`;
+        li.addEventListener("click", () => { map.setView([s.lat, s.lng], 13); marker.openPopup(); });
+        list.appendChild(li);
+      });
+    }
+
+    document.getElementById("sugg-btn").addEventListener("click", findSuggestions);
 
     // ---------- כפתורי הסינון ----------
     function makeFilters(containerId, options, onSelect) {

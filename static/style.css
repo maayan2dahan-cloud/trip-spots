@@ -260,6 +260,29 @@ button { font-family: inherit; }
 .dir-actions a.dark { background: var(--ink); color: white; }
 .dir-actions a.plain { border-color: transparent; color: var(--muted); }
 
+/* ---------- הצעות חדשות באזור ---------- */
+.area-scroll { overflow-y: auto; min-height: 0; }
+.area-scroll .area-list { overflow: visible; }
+.sugg-bar { display: flex; align-items: center; gap: 10px; margin: 4px 18px 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sugg-bar[hidden] { display: none; }
+.sugg-btn {
+  font-family: inherit; font-size: 13px; padding: 6px 12px; cursor: pointer;
+  background: white; color: var(--ink); border: 1px dashed var(--ink);
+}
+.sugg-btn:disabled { opacity: .5; cursor: default; }
+.sugg-status { font-size: 12.5px; color: var(--muted); }
+.sugg-list .name { color: #666; }
+/* סיכת הצעה: קטנה, לבנה ועם מסגרת מקווקוות - כדי שיהיה ברור שזה עוד לא מקום שלי */
+.sugg-pin {
+  width: 30px; height: 30px; border-radius: 50%; background: white;
+  border: 1.5px dashed var(--c); box-shadow: 0 2px 6px rgba(0, 0, 0, .12);
+  display: flex; align-items: center; justify-content: center; transition: transform .2s;
+}
+.sugg-pin svg { width: 15px; height: 15px; color: var(--c); }
+.sugg-pin:hover { transform: scale(1.15); }
+.far .sugg-pin { transform: scale(.7); }
+.p-type.sugg { background: white; border: 1px dashed var(--c); }
+
 /* ---------- כניסה ועורכים ---------- */
 .inline-form { display: inline; margin: 0; }
 .top-link.muted { color: var(--muted); }

@@ -291,7 +291,9 @@ def add_place():
         conn.close()
         return redirect(url_for("home"))
 
-    return form_page({})
+    # הוספה מתוך "הצעות באזור": השם, הסוג והמיקום מגיעים מוכנים בכתובת
+    prefill = {key: request.args.get(key, "") for key in ("name", "type", "location")}
+    return form_page(prefill)
 
 
 @app.route("/edit/<int:place_id>", methods=["GET", "POST"])
