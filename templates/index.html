@@ -420,10 +420,10 @@
     // שואלים את המאגר הפתוח OpenStreetMap, דרך שירות Overpass, אילו מקומות יש ברדיוס.
     // כל סוג אצלנו = תגית מסוימת במאגר
     const OSM_QUERIES = [
-      { type: "מעיין",  filter: 'node["natural"="spring"]' },
-      { type: "תצפית",  filter: 'node["tourism"="viewpoint"]' },
+      { type: "מעיין",  filter: 'nwr["natural"="spring"]' },
+      { type: "תצפית",  filter: 'nwr["tourism"="viewpoint"]' },
       { type: "חוף ים", filter: 'nwr["natural"="beach"]' },
-      { type: "נחל",    filter: 'node["waterway"="waterfall"]' },
+      { type: "נחל",    filter: 'nwr["waterway"="waterfall"]' },
     ];
     // כמה שרתים של אותו מאגר: אם אחד עמוס או לא עונה, עוברים לבא
     const OVERPASS_SERVERS = [
@@ -459,7 +459,8 @@
         const timer = setTimeout(() => controller.abort(), SERVER_TIMEOUT_MS);
         try {
           const response = await fetch(OVERPASS_SERVERS[i], {
-            method: "POST", body: "data=" + encodeURIComponent(query), signal: controller.signal
+            // URLSearchParams שולח את השאילתה בדיוק בפורמט של טופס, כמו שהשרת מצפה
+            method: "POST", body: new URLSearchParams({ data: query }), signal: controller.signal
           });
           if (response.ok) return (await response.json()).elements;
         } catch (err) {
