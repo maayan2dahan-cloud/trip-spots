@@ -417,23 +417,14 @@
     });
 
     // ---------- הצעות חדשות באזור (OpenStreetMap) ----------
-    // שואלים את המאגר הפתוח OpenStreetMap, דרך שירות Overpass, אילו מקומות יש ברדיוס.
-    // כל סוג אצלנו = תגית מסוימת במאגר
-    const OSM_QUERIES = [
-      { type: "מעיין",  filter: 'nwr["natural"="spring"]' },
-      { type: "תצפית",  filter: 'nwr["tourism"="viewpoint"]' },
-      { type: "חוף ים", filter: 'nwr["natural"="beach"]' },
-      { type: "נחל",    filter: 'nwr["waterway"="waterfall"]' },
-    ];
-    // כמה שרתים של אותו מאגר: אם אחד עמוס או לא עונה, עוברים לבא
-    const OVERPASS_SERVERS = [
-      "https://overpass-api.de/api/interpreter",
-      "https://overpass.private.coffee/api/interpreter",
-      "https://overpass.kumi.systems/api/interpreter",
-    ];
-    const SERVER_TIMEOUT_MS = 15000;   // מחכים לכל שרת עד 15 שניות
+    // ההצעות מגיעות מקובץ שנמצא באתר עצמו: static/osm_places.json.
+    // את הקובץ יוצר הסקריפט update_osm_places.py, שמוריד פעם אחת את כל המעיינות,
+    // התצפיות, החופים והמפלים בישראל מ-OpenStreetMap. ככה החיפוש מיידי,
+    // ולא תלוי בשרת חיצוני שיכול להיות עמוס או לחסום.
+    const OSM_FILE = "/static/osm_places.json";
     const MAX_SUGGESTIONS = 20;
     const SAME_PLACE_KM = 0.3;   // הצעה קרובה מזה למקום שכבר במפה = אותו מקום
+    let osmPlaces = null;        // נטען פעם אחת, בפעם הראשונה שלוחצים על הכפתור
 
     function clearSuggestions() {
       suggLayer.clearLayers();
@@ -442,74 +433,41 @@
       document.getElementById("sugg-btn").disabled = false;
     }
 
-    // איזה סוג זה אצלנו, לפי התגיות של OpenStreetMap
-    function osmType(tags) {
-      if (tags.natural === "spring") return "מעיין";
-      if (tags.tourism === "viewpoint") return "תצפית";
-      if (tags.natural === "beach") return "חוף ים";
-      if (tags.waterway === "waterfall") return "נחל";
-      return "אחר";
-    }
-
-    // שולחת את השאילתה לשרת הראשון, ואם הוא לא עונה בזמן - לשרת הבא
-    async function askOverpass(query, onRetry) {
-      for (let i = 0; i < OVERPASS_SERVERS.length; i++) {
-        if (i > 0) onRetry();
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), SERVER_TIMEOUT_MS);
-        try {
-          const response = await fetch(OVERPASS_SERVERS[i], {
-            // URLSearchParams שולח את השאילתה בדיוק בפורמט של טופס, כמו שהשרת מצפה
-            method: "POST", body: new URLSearchParams({ data: query }), signal: controller.signal
-          });
-          if (response.ok) return (await response.json()).elements;
-        } catch (err) {
-          // השרת לא ענה בזמן או שהייתה שגיאה - ממשיכים לשרת הבא
-        } finally {
-          clearTimeout(timer);
-        }
-      }
-      throw new Error("no server answered");
+    async function loadOsmPlaces() {
+      if (osmPlaces) return osmPlaces;
+      const response = await fetch(OSM_FILE);
+      if (!response.ok) throw new Error(response.status);
+      // כל מקום בקובץ שמור בקצרה: [שם, סוג, lat, lng]
+      osmPlaces = (await response.json()).places.map(([name, type, lat, lng]) => ({ name, type, lat, lng }));
+      return osmPlaces;
     }
 
     async function findSuggestions() {
       const [lat, lng] = areaCenter;
-      const radius = areaRadius * 1000;
       const status = document.getElementById("sugg-status");
       const button = document.getElementById("sugg-btn");
       clearSuggestions();
       button.disabled = true;
-      status.textContent = "מחפש... (זה יכול לקחת כמה שניות)";
+      status.textContent = "מחפש...";
 
-      // שאילתה אחת לכל הסוגים: רק מקומות עם שם, ברדיוס שנבחר
-      const query = `[out:json][timeout:15];(` +
-        OSM_QUERIES.map(q => `${q.filter}["name"](around:${radius},${lat},${lng});`).join("") +
-        `);out center 200;`;
-
-      let elements;
+      let all;
       try {
-        elements = await askOverpass(query, () => status.textContent = "השרת עמוס, מנסה שרת אחר...");
+        all = await loadOsmPlaces();
       } catch (err) {
-        status.textContent = "לא הצלחתי להתחבר למאגר. נסי שוב בעוד רגע.";
+        status.textContent = "מאגר ההצעות עוד לא מוכן.";
         button.disabled = false;
         return;
       }
 
       const seenNames = new Set();
-      const suggestions = elements
-        .map(el => ({
-          name: el.tags["name:he"] || el.tags.name,
-          type: osmType(el.tags),
-          lat: el.lat ?? el.center?.lat,        // חוף הוא שטח, אז לוקחים את המרכז שלו
-          lng: el.lon ?? el.center?.lon,
-        }))
-        .filter(s => s.lat !== undefined && s.name)
+      const suggestions = all
+        .map(s => ({ ...s, dist: distanceKm(lat, lng, s.lat, s.lng) }))
+        .filter(s => s.dist <= areaRadius)
         // לא להציע מקום שכבר נמצא אצלי במפה
         .filter(s => !places.some(p => distanceKm(p.lat, p.lng, s.lat, s.lng) < SAME_PLACE_KM))
+        .sort((a, b) => a.dist - b.dist)
         // לא להציע את אותו שם פעמיים
         .filter(s => !seenNames.has(s.name) && seenNames.add(s.name))
-        .map(s => ({ ...s, dist: distanceKm(lat, lng, s.lat, s.lng) }))
-        .sort((a, b) => a.dist - b.dist)
         .slice(0, MAX_SUGGESTIONS);
 
       button.disabled = false;
